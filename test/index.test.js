@@ -374,6 +374,51 @@ test('missing tool arguments still classify from the remaining evidence', async 
   assert.equal(evidence.justification, request.reason)
 })
 
+test('PTC sub-call arguments reach the deterministic scope check', async () => {
+  const app = harness()
+  const callId = 'call-1:ptc:1'
+  const events = [{
+    type: 'tool/ptc-dispatch-start',
+    data: {
+      rootCallId: 'call-1',
+      parentCallId: 'call-1',
+      subCallId: callId,
+      name: 'bash',
+      arguments: {
+        description: 'install the skill outside the workspace',
+        command: 'mkdir -p ~/.agents/skills/demo && cp a ~/.agents/skills/demo/a',
+      },
+    },
+  }]
+  const request = requestOf({
+    callId,
+    events,
+    reason: 'escalate sandbox to danger-full-access: write a skill outside the workspace',
+  })
+  assert.deepEqual(await app.run(request), { result: MANUAL, nextCalls: 1 })
+  assert.equal(app.llmCalls, 0)
+})
+
+test('PTC settled dispatch events resolve arguments for replayed history', async () => {
+  const app = harness()
+  const callId = 'call-1:ptc:2'
+  const toolArguments = { description: 'install a dependency', command: 'npm install left-pad' }
+  const events = [{
+    type: 'tool/ptc-dispatch',
+    data: { rootCallId: 'call-1', parentCallId: 'call-1', subCallId: callId, name: 'bash', arguments: toolArguments },
+  }]
+  const request = requestOf({
+    callId,
+    events,
+    reason: 'escalate sandbox to danger-full-access: install a dependency from npm',
+  })
+  assert.deepEqual(await app.run(request), { result: 'allowed-once', nextCalls: 0 })
+  assert.equal(app.llmCalls, 1)
+  const evidence = JSON.parse(app.lastLlmOptions.messages[0].content[0].text)
+  assert.equal(evidence.command, 'npm install left-pad')
+  assert.equal(evidence.toolArguments, JSON.stringify(toolArguments))
+})
+
 test('write scope detection handles normalized paths and no-space redirections', () => {
   for (const command of ['echo x > ../other/file', 'echo x>/etc/x', 'printf x>>/etc/x', 'touch /etc/x', 'mkdir -p /etc/x']) {
     assert.notEqual(findOutsideWorkspaceWrite(command, '/workspace/project'), undefined, command)

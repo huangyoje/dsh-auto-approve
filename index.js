@@ -1001,6 +1001,19 @@ function findToolArguments(events, callId) {
     if (event.type === 'tool/call' && event.data.callId === callId) {
       return event.data.arguments
     }
+    // PTC: a bridged sub-call records tool/ptc-dispatch-start with its arguments
+    // as an object, and tool/ptc-dispatch on settlement; it never records
+    // tool/call, so its arguments are only reachable through subCallId.
+    if ((event.type === 'tool/ptc-dispatch-start' || event.type === 'tool/ptc-dispatch')
+      && event.data.subCallId === callId) {
+      const args = event.data.arguments
+      if (typeof args === 'string') return args
+      try {
+        return args === undefined ? undefined : JSON.stringify(args)
+      } catch {
+        return undefined
+      }
+    }
   }
   return undefined
 }
